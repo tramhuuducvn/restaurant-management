@@ -1,0 +1,36 @@
+# Local stack. Start everything with `docker compose up -d`, or only the database
+# with `docker compose up -d db` when running the app with `cargo run` / `npm run dev`.
+# The app service uses the image built by `docker build -t jira-clone .`.
+# JWT_SECRET must be set (32+ chars) in the shell or in a .env file next to this file.
+services:
+  app:
+    image: jira-clone
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://jira:jira_dev_password@db:5432/jira
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET (at least 32 characters)}
+      PORT: "8081"
+      LOG_FORMAT: json
+    ports:
+      - "8081:8081"
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: jira
+      POSTGRES_PASSWORD: jira_dev_password
+      POSTGRES_DB: jira
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jira -d jira"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
