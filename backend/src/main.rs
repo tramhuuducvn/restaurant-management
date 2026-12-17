@@ -1,7 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
 use anyhow::Context;
-use jira_clone_backend::{app, auth::JwtKeys, config::Config, state::AppState};
+use expense_tracker_backend::{app, auth::JwtKeys, config::Config, state::AppState};
 use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 

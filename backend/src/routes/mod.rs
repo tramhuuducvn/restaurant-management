@@ -10,26 +10,36 @@ use axum::{
 use crate::{error::AppError, state::AppState};
 
 pub mod auth;
-pub mod issues;
-pub mod projects;
+pub mod budgets;
+pub mod categories;
+pub mod expenses;
 
 pub fn api_router() -> Router<AppState> {
     Router::new()
         .route("/api/auth/register", post(auth::register))
         .route("/api/auth/login", post(auth::login))
         .route("/api/auth/me", get(auth::me))
-        .route("/api/projects", get(projects::list).post(projects::create))
-        .route("/api/projects/{id}", get(projects::get))
         .route(
-            "/api/projects/{id}/issues",
-            get(issues::list).post(issues::create),
+            "/api/categories",
+            get(categories::list).post(categories::create),
         )
         .route(
-            "/api/issues/{id}",
-            get(issues::get)
-                .patch(issues::update)
-                .delete(issues::delete),
+            "/api/categories/{id}",
+            axum::routing::put(categories::update).delete(categories::delete),
         )
+        .route("/api/expenses", get(expenses::list).post(expenses::create))
+        .route("/api/expenses/export.csv", get(expenses::export_csv))
+        .route(
+            "/api/expenses/{id}",
+            axum::routing::put(expenses::update).delete(expenses::delete),
+        )
+        .route(
+            "/api/budgets/{month}",
+            get(budgets::get_budget)
+                .put(budgets::set_budget)
+                .delete(budgets::delete_budget),
+        )
+        .route("/api/summary", get(budgets::summary))
         // Unknown API paths get a JSON 404 instead of the SPA's index.html.
         .route("/api/{*rest}", any(api_not_found))
 }
@@ -40,9 +50,6 @@ async fn api_not_found() -> impl IntoResponse {
         Json(serde_json::json!({ "error": "not found" })),
     )
 }
-
-/// Maximum rows returned by list endpoints. Pagination is a planned follow-up.
-pub const LIST_LIMIT: i64 = 500;
 
 pub fn not_found_if_none<T>(value: Option<T>) -> Result<T, AppError> {
     value.ok_or(AppError::NotFound)

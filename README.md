@@ -1,13 +1,15 @@
-# Jira Clone
+# Expense Tracker
 
-A lightweight Jira-style issue tracker. Rust (Axum + PostgreSQL) backend, TypeScript + Svelte frontend, one Docker image, deployable to Render.
+A personal expense tracker: log what you buy, set a monthly budget, and review where the money goes. Rust (Axum + PostgreSQL) backend, TypeScript + Svelte frontend, one Docker image, deployable to Render.
 
 ## Features (demo)
 
 - Register / sign in (Argon2id password hashing, JWT sessions)
-- Projects with a key (e.g. `DEMO`)
-- Issues with auto-numbered keys (`DEMO-1`, `DEMO-2`…), status, priority, description
-- Kanban board: drag issues between columns or use the status dropdown
+- Log expenses in seconds: amount, date, category, merchant, note. Edit or delete anytime.
+- Categories (defaults on sign-up, fully editable), each with an optional monthly limit
+- Monthly budget with a dashboard showing spent vs. budget, remaining, per-category usage, and daily spending
+- Month navigation, filters by category and search text, and CSV export
+- Amounts are stored as integer cents (no floating-point rounding errors)
 
 ## Local development
 
@@ -39,25 +41,38 @@ cd frontend && npm run check && npm test && npm run build
 
 Backend integration tests (`backend/tests/api.rs`) need `DATABASE_URL` pointing at a PostgreSQL server; `sqlx::test` creates a temporary database per test.
 
-## Production build (single container)
+## Production images (two services)
+
+The backend and frontend are separate images, each with its own Dockerfile.
 
 ```bash
-docker build -t jira-clone .
+docker build -t expense-api ./backend
+docker build -t expense-web ./frontend
+
 docker run --rm -p 8081:8081 \
-  -e DATABASE_URL=postgres://jira:jira_dev_password@host.docker.internal:5432/jira \
+  -e DATABASE_URL="postgres://user:pass@your-host:5432/expenses?sslmode=require" \
   -e JWT_SECRET="$(openssl rand -base64 48)" \
-  jira-clone
+  expense-api
+
+docker run --rm -p 8080:8080 \
+  -e BACKEND_URL=http://host.docker.internal:8081 \
+  expense-web
 ```
 
-The image serves the API under `/api`, a health check at `/healthz`, and the built frontend for every other path. Migrations run automatically on startup.
+- **API image** (`backend/Dockerfile`): Rust binary only, listens on `PORT`, runs migrations on startup, health check at `/healthz`.
+- **Web image** (`frontend/Dockerfile`): nginx serving the SPA. It proxies `/api/*` to `BACKEND_URL`, so the browser only talks to one origin.
+
+Or run the whole local stack (database, API, web) with `docker compose up -d --build`, then open http://localhost:8080.
 
 ## Deploy to Render
 
-1. Push this repository to GitHub.
-2. In Render: **New → Blueprint**, select the repository. `render.yaml` creates a PostgreSQL database and a Docker web service, and generates `JWT_SECRET`.
-3. Open the service URL once it is live.
+1. Create an external PostgreSQL database (any provider) and copy its connection string. Include TLS, e.g. `?sslmode=require`.
+2. Push this repository to GitHub.
+3. In Render: **New → Blueprint**, select the repository. `render.yaml` creates two Docker web services: `expense-tracker-api` and `expense-tracker-web`. It generates `JWT_SECRET`.
+4. When asked, enter `DATABASE_URL` for the API service and `BACKEND_URL` (the API's public URL, no trailing slash) for the web service.
+5. Open the web service URL once it is live.
 
-Notes for the free plan: the database expires after 30 days, and the web service sleeps after inactivity (the first request then takes a few seconds).
+Notes for the free plan: the web services sleep after inactivity (the first request then takes a few seconds).
 
 ## Configuration
 
@@ -77,13 +92,14 @@ Notes for the free plan: the database expires after 30 days, and the web service
 ```
 backend/     Rust API (src/routes, src/auth.rs, migrations/, tests/)
 frontend/    Svelte + TypeScript SPA (src/lib, src/pages, src/components)
-Dockerfile   Multi-stage build: frontend → backend → slim runtime
+backend/Dockerfile   API image (Rust, slim runtime)
+frontend/Dockerfile  Web image (Vite build served by nginx, proxies /api)
 render.yaml  Render Blueprint
 CLAUDE.md    Project conventions for AI-assisted development
 ```
 
 ## Known limitations
 
-- Any signed-in user can see and edit every project (no membership or roles yet).
+- One currency (set `CURRENCY` in `frontend/src/lib/money.ts`); no multi-currency.
 - No rate limiting on login, no password reset or email verification.
-- List endpoints return up to 500 rows without pagination.
+- Expense lists are paged 50 at a time; CSV export returns the whole filtered set.

@@ -31,32 +31,48 @@ function mockFetch(status: number, body: unknown) {
 
 describe('api client', () => {
   it('sends the bearer token when one is stored', async () => {
-    setToken('abc')
-    const fetchMock = mockFetch(200, { id: 'x' })
-    await api.me()
+    setToken('tok')
+    const fetchMock = mockFetch(200, [])
+    await api.listCategories()
     const init = fetchMock.mock.calls[0][1] as RequestInit
-    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer abc')
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer tok')
+  })
+
+  it('builds expense filter query strings and skips empty values', async () => {
+    setToken('tok')
+    const fetchMock = mockFetch(200, [])
+    await api.listExpenses({ from: '2026-03-01', to: '2026-03-31', q: '', limit: 50, offset: 0 })
+    const url = fetchMock.mock.calls[0][0]
+    expect(url).toBe('/api/expenses?from=2026-03-01&to=2026-03-31&limit=50&offset=0')
   })
 
   it('throws ApiError with the server message on failure', async () => {
-    mockFetch(400, { error: 'title must be 1-200 characters' })
-    await expect(api.createIssue('p', { title: '' })).rejects.toMatchObject({
-      status: 400,
-      message: 'title must be 1-200 characters',
-    })
+    setToken('tok')
+    mockFetch(400, { error: 'amount must be greater than 0' })
+    await expect(api.createExpense({
+      amount_cents: 0,
+      spent_on: '2026-03-01',
+      category_id: null,
+      merchant: '',
+      note: '',
+    })).rejects.toMatchObject({ status: 400, message: 'amount must be greater than 0' })
   })
 
-  it('returns undefined for 204 responses', async () => {
-    mockFetch(204, undefined)
-    await expect(api.deleteIssue('i')).resolves.toBeUndefined()
-  })
-
-  it('signals session expiry on 401 when a token was sent', async () => {
+  it('signals the session is expired on 401 when a token was sent', async () => {
     setToken('stale')
     mockFetch(401, { error: 'authentication required' })
     const onUnauthorized = vi.fn()
     setUnauthorizedHandler(onUnauthorized)
-    await expect(api.me()).rejects.toBeInstanceOf(ApiError)
+    const err = await api.summary('2026-03').catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(ApiError)
     expect(onUnauthorized).toHaveBeenCalledOnce()
+  })
+
+  it('does not signal expiry on 401 for anonymous calls', async () => {
+    mockFetch(401, { error: 'invalid credentials' })
+    const onUnauthorized = vi.fn()
+    setUnauthorizedHandler(onUnauthorized)
+    await expect(api.login({ email: 'a@b.co', password: 'x' })).rejects.toBeInstanceOf(ApiError)
+    expect(onUnauthorized).not.toHaveBeenCalled()
   })
 })

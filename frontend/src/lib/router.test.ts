@@ -3,23 +3,24 @@ import { requiresAuth, resolveRoute } from './router'
 
 describe('resolveRoute', () => {
   it('maps known paths', () => {
+    expect(resolveRoute('/')).toEqual({ name: 'dashboard' })
+    expect(resolveRoute('/expenses/')).toEqual({ name: 'expenses' })
+    expect(resolveRoute('/budgets')).toEqual({ name: 'budgets' })
     expect(resolveRoute('/login')).toEqual({ name: 'login' })
     expect(resolveRoute('/register')).toEqual({ name: 'register' })
-    expect(resolveRoute('/projects')).toEqual({ name: 'projects' })
-    expect(resolveRoute('/')).toEqual({ name: 'projects' })
   })
 
-  it('extracts a project id and ignores trailing slashes', () => {
-    const id = '3f2b6c1e-8a2d-4b7e-9c1f-0a1b2c3d4e5f'
-    expect(resolveRoute(`/projects/${id}/`)).toEqual({ name: 'board', projectId: id })
+  it('falls back to not-found for unknown paths', () => {
+    expect(resolveRoute('/projects')).toEqual({ name: 'not-found' })
+    expect(resolveRoute('/nope')).toEqual({ name: 'not-found' })
   })
+})
 
-  it('rejects malformed project ids', () => {
-    expect(resolveRoute('/projects/not-a-uuid')).toEqual({ name: 'not-found' })
-  })
-
-  it('marks project pages as requiring auth', () => {
-    expect(requiresAuth(resolveRoute('/projects'))).toBe(true)
-    expect(requiresAuth(resolveRoute('/login'))).toBe(false)
+describe('requiresAuth', () => {
+  it('protects the app pages but not the auth pages', () => {
+    expect(requiresAuth({ name: 'dashboard' })).toBe(true)
+    expect(requiresAuth({ name: 'expenses' })).toBe(true)
+    expect(requiresAuth({ name: 'budgets' })).toBe(true)
+    expect(requiresAuth({ name: 'login' })).toBe(false)
   })
 })

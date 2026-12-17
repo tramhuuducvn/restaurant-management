@@ -2,8 +2,9 @@
   import { onMount } from 'svelte'
   import NavBar from './components/NavBar.svelte'
   import AuthPage from './pages/AuthPage.svelte'
-  import ProjectsPage from './pages/ProjectsPage.svelte'
-  import BoardPage from './pages/BoardPage.svelte'
+  import DashboardPage from './pages/DashboardPage.svelte'
+  import ExpensesPage from './pages/ExpensesPage.svelte'
+  import BudgetsPage from './pages/BudgetsPage.svelte'
   import { currentRoute, navigate } from './lib/router.svelte'
   import { requiresAuth } from './lib/router'
   import { session } from './lib/session.svelte'
@@ -21,9 +22,9 @@
     if (requiresAuth(r) && !session.user) {
       navigate('/login')
     } else if (session.user && (r.name === 'login' || r.name === 'register')) {
-      navigate('/projects')
+      navigate('/')
     } else if (r.name === 'not-found') {
-      navigate('/projects')
+      navigate('/')
     }
   })
 </script>
@@ -37,12 +38,12 @@
       <AuthPage mode="login" />
     {:else if route.name === 'register'}
       <AuthPage mode="register" />
-    {:else if route.name === 'projects' && session.user}
-      <ProjectsPage />
-    {:else if route.name === 'board' && session.user}
-      {#key route.projectId}
-        <BoardPage projectId={route.projectId} />
-      {/key}
+    {:else if route.name === 'dashboard' && session.user}
+      <DashboardPage />
+    {:else if route.name === 'expenses' && session.user}
+      <ExpensesPage />
+    {:else if route.name === 'budgets' && session.user}
+      <BudgetsPage />
     {/if}
   </main>
 {/if}

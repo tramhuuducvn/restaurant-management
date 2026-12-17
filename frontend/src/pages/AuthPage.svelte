@@ -23,7 +23,7 @@
       } else {
         await session.login(email, password)
       }
-      navigate('/projects')
+      navigate('/')
     } catch (err) {
       error = err instanceof ApiError ? err.message : 'Something went wrong. Please try again.'
     } finally {

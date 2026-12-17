@@ -3,22 +3,21 @@
 export type Route =
   | { name: 'login' }
   | { name: 'register' }
-  | { name: 'projects' }
-  | { name: 'board'; projectId: string }
+  | { name: 'dashboard' }
+  | { name: 'expenses' }
+  | { name: 'budgets' }
   | { name: 'not-found' }
 
 export function resolveRoute(pathname: string): Route {
   const path = pathname.replace(/\/+$/, '') || '/'
-  if (path === '/' || path === '/projects') return { name: 'projects' }
+  if (path === '/') return { name: 'dashboard' }
+  if (path === '/expenses') return { name: 'expenses' }
+  if (path === '/budgets') return { name: 'budgets' }
   if (path === '/login') return { name: 'login' }
   if (path === '/register') return { name: 'register' }
-
-  const board = /^\/projects\/([0-9a-fA-F-]{36})$/.exec(path)
-  if (board) return { name: 'board', projectId: board[1] }
-
   return { name: 'not-found' }
 }
 
 export function requiresAuth(route: Route): boolean {
-  return route.name === 'projects' || route.name === 'board'
+  return route.name === 'dashboard' || route.name === 'expenses' || route.name === 'budgets'
 }

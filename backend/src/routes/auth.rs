@@ -10,6 +10,17 @@ use crate::{
     validation,
 };
 
+const DEFAULT_CATEGORIES: &[&str] = &[
+    "Food",
+    "Transport",
+    "Housing",
+    "Bills",
+    "Shopping",
+    "Health",
+    "Entertainment",
+    "Other",
+];
+
 #[derive(Deserialize)]
 pub struct RegisterRequest {
     pub email: String,
@@ -72,6 +83,7 @@ pub async fn register(
 
     let hash = hash_password_blocking(req.password).await?;
 
+    let mut tx = state.db.begin().await?;
     let stored: StoredUser = sqlx::query_as(
         "INSERT INTO users (email, display_name, password_hash)
          VALUES ($1, $2, $3)
@@ -80,7 +92,7 @@ pub async fn register(
     .bind(&email)
     .bind(&display_name)
     .bind(&hash)
-    .fetch_one(&state.db)
+    .fetch_one(&mut *tx)
     .await
     .map_err(|e| {
         if is_unique_violation(&e) {
@@ -89,6 +101,17 @@ pub async fn register(
             AppError::Database(e)
         }
     })?;
+
+    // New users start with a usable set of categories; they can rename or delete them.
+    sqlx::query(
+        "INSERT INTO categories (user_id, name)
+         SELECT $1, name FROM UNNEST($2::text[]) AS name",
+    )
+    .bind(stored.id)
+    .bind(DEFAULT_CATEGORIES)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
 
     let token = issue_token(&state.keys, stored.id)?;
     Ok((

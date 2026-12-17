@@ -15,3 +15,6 @@ frontend/dist/
 Thumbs.db
 .vscode/
 .idea/
+
+# Others
+pef-test.sh

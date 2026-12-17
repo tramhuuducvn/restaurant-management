@@ -1,21 +1,3 @@
-export type Status = 'todo' | 'in_progress' | 'done'
-export type Priority = 'low' | 'medium' | 'high'
-
-export const STATUSES: readonly Status[] = ['todo', 'in_progress', 'done'] as const
-export const PRIORITIES: readonly Priority[] = ['low', 'medium', 'high'] as const
-
-export const STATUS_LABELS: Record<Status, string> = {
-  todo: 'To do',
-  in_progress: 'In progress',
-  done: 'Done',
-}
-
-export const PRIORITY_LABELS: Record<Priority, string> = {
-  low: 'Low',
-  medium: 'Medium',
-  high: 'High',
-}
-
 export interface User {
   id: string
   email: string
@@ -28,37 +10,72 @@ export interface AuthResponse {
   user: User
 }
 
-export interface Project {
+export interface Category {
   id: string
-  key: string
   name: string
-  created_at: string
+  /** Optional recurring monthly limit for this category, in cents. */
+  monthly_limit_cents: number | null
 }
 
-export interface Issue {
+export interface Expense {
   id: string
-  project_id: string
-  key: string
-  number: number
-  title: string
-  description: string
-  status: Status
-  priority: Priority
-  reporter_id: string
+  amount_cents: number
+  /** YYYY-MM-DD */
+  spent_on: string
+  merchant: string
+  note: string
+  category_id: string | null
+  category_name: string | null
   created_at: string
-  updated_at: string
 }
 
-export interface CreateIssueInput {
-  title: string
-  description?: string
-  status?: Status
-  priority?: Priority
+export interface ExpenseInput {
+  amount_cents: number
+  spent_on: string
+  category_id: string | null
+  merchant: string
+  note: string
 }
 
-export interface UpdateIssueInput {
-  title?: string
-  description?: string
-  status?: Status
-  priority?: Priority
+export interface CategoryInput {
+  name: string
+  monthly_limit_cents: number | null
+}
+
+export interface ExpenseFilter {
+  from?: string
+  to?: string
+  category_id?: string
+  q?: string
+  limit?: number
+  offset?: number
+}
+
+export interface Budget {
+  /** YYYY-MM */
+  month: string
+  amount_cents: number | null
+}
+
+export interface CategoryTotal {
+  category_id: string
+  name: string
+  spent_cents: number
+  limit_cents: number | null
+}
+
+export interface DayTotal {
+  date: string
+  spent_cents: number
+}
+
+export interface Summary {
+  month: string
+  total_spent_cents: number
+  budget_cents: number | null
+  remaining_cents: number | null
+  expense_count: number
+  uncategorized_cents: number
+  categories: CategoryTotal[]
+  daily: DayTotal[]
 }
