@@ -6,6 +6,7 @@ export type Route =
   | { name: 'dashboard' }
   | { name: 'expenses' }
   | { name: 'budgets' }
+  | { name: 'ledger' }
   | { name: 'not-found' }
 
 export function resolveRoute(pathname: string): Route {
@@ -13,11 +14,13 @@ export function resolveRoute(pathname: string): Route {
   if (path === '/') return { name: 'dashboard' }
   if (path === '/expenses') return { name: 'expenses' }
   if (path === '/budgets') return { name: 'budgets' }
+  if (path === '/ledger') return { name: 'ledger' }
   if (path === '/login') return { name: 'login' }
   if (path === '/register') return { name: 'register' }
   return { name: 'not-found' }
 }
 
 export function requiresAuth(route: Route): boolean {
-  return route.name === 'dashboard' || route.name === 'expenses' || route.name === 'budgets'
+  return route.name === 'dashboard' || route.name === 'expenses' || route.name === 'budgets' ||
+    route.name === 'ledger'
 }

@@ -9,7 +9,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgres://jira:jira_dev_password@db:5432/jira
+      DATABASE_URL: postgres://local_user:local_password@db:5432/expense_tracker
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET (at least 32 characters)}
       PORT: "8081"
       LOG_FORMAT: json
@@ -22,21 +22,22 @@ services:
       - api
     environment:
       BACKEND_URL: http://api:8081
+      PORT: "3000"
     ports:
-      - "8080:8080"
+      - "3000:3000"
 
   db:
     image: postgres:17-alpine
     environment:
-      POSTGRES_USER: jira
-      POSTGRES_PASSWORD: jira_dev_password
-      POSTGRES_DB: jira
+      POSTGRES_USER: local_user
+      POSTGRES_PASSWORD: local_password
+      POSTGRES_DB: expense_tracker
     ports:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U jira -d jira"]
+      test: ["CMD-SHELL", "pg_isready -U local_user -d expense_tracker"]
       interval: 5s
       timeout: 3s
       retries: 10

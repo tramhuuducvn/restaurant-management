@@ -149,3 +149,4 @@ button.danger { color: var(--danger); }
 .section-title { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .grid-2 { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); align-items: start; }
 .stack-sm { display: flex; flex-direction: column; gap: 0.5rem; }
+.currency-heading { margin: 1rem 0 0; font-size: 1.1rem; color: var(--muted); letter-spacing: 0.04em; }

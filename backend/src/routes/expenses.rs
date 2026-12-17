@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::{
     auth::AuthUser,
+    currency,
     error::AppError,
     models::{Expense, ExpenseInput},
     state::AppState,
@@ -22,6 +23,8 @@ pub struct ExpenseFilter {
     pub from: Option<String>,
     pub to: Option<String>,
     pub category_id: Option<Uuid>,
+    /// Restrict to one currency code, e.g. `VND`.
+    pub currency: Option<String>,
     /// Case-insensitive substring match on merchant or note.
     pub q: Option<String>,
     pub limit: Option<i64>,
@@ -33,6 +36,7 @@ struct Filter {
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
     category_id: Option<Uuid>,
+    currency: Option<String>,
     q: Option<String>,
 }
 
@@ -51,10 +55,17 @@ impl ExpenseFilter {
                 }
             })
             .transpose()?;
+        let currency = self
+            .currency
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .map(currency::normalize)
+            .transpose()?;
         Ok(Filter {
             from: validation::optional_date(self.from.as_deref())?,
             to: validation::optional_date(self.to.as_deref())?,
             category_id: self.category_id,
+            currency,
             q,
         })
     }
@@ -80,7 +91,7 @@ pub async fn list(
     let pattern = f.q.as_deref().map(like_pattern);
 
     let rows: Vec<Expense> = sqlx::query_as(
-        "SELECT e.id, e.amount_cents, e.spent_on, e.merchant, e.note,
+        "SELECT e.id, e.amount_cents, e.currency, e.spent_on, e.merchant, e.note,
                 e.category_id, c.name AS category_name, e.created_at
          FROM expenses e
          LEFT JOIN categories c ON c.id = e.category_id
@@ -89,14 +100,16 @@ pub async fn list(
            AND ($3::date IS NULL OR e.spent_on <= $3)
            AND ($4::uuid IS NULL OR e.category_id = $4)
            AND ($5::text IS NULL OR e.merchant ILIKE $5 OR e.note ILIKE $5)
+           AND ($6::text IS NULL OR e.currency = $6)
          ORDER BY e.spent_on DESC, e.created_at DESC
-         LIMIT $6 OFFSET $7",
+         LIMIT $7 OFFSET $8",
     )
     .bind(user_id)
     .bind(f.from)
     .bind(f.to)
     .bind(f.category_id)
     .bind(pattern)
+    .bind(f.currency)
     .bind(limit)
     .bind(offset)
     .fetch_all(&state.db)
@@ -130,7 +143,7 @@ async fn ensure_owned_category(
 /// Re-reads an expense with its category name, for the response body.
 async fn fetch_expense(state: &AppState, user_id: Uuid, id: Uuid) -> Result<Expense, AppError> {
     let row: Option<Expense> = sqlx::query_as(
-        "SELECT e.id, e.amount_cents, e.spent_on, e.merchant, e.note,
+        "SELECT e.id, e.amount_cents, e.currency, e.spent_on, e.merchant, e.note,
                 e.category_id, c.name AS category_name, e.created_at
          FROM expenses e
          LEFT JOIN categories c ON c.id = e.category_id
@@ -148,17 +161,18 @@ pub async fn create(
     State(state): State<AppState>,
     Json(input): Json<ExpenseInput>,
 ) -> Result<(StatusCode, Json<Expense>), AppError> {
-    let (merchant, note) = validation::expense(&input, validation::today())?;
+    let (currency, merchant, note) = validation::expense(&input, validation::today())?;
     ensure_owned_category(&state, user_id, input.category_id).await?;
 
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO expenses (user_id, category_id, amount_cents, spent_on, merchant, note)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        "INSERT INTO expenses (user_id, category_id, amount_cents, currency, spent_on, merchant, note)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          RETURNING id",
     )
     .bind(user_id)
     .bind(input.category_id)
     .bind(input.amount_cents)
+    .bind(&currency)
     .bind(input.spent_on)
     .bind(&merchant)
     .bind(&note)
@@ -175,19 +189,20 @@ pub async fn update(
     Path(id): Path<Uuid>,
     Json(input): Json<ExpenseInput>,
 ) -> Result<Json<Expense>, AppError> {
-    let (merchant, note) = validation::expense(&input, validation::today())?;
+    let (currency, merchant, note) = validation::expense(&input, validation::today())?;
     ensure_owned_category(&state, user_id, input.category_id).await?;
 
     let result = sqlx::query(
         "UPDATE expenses
-         SET category_id = $3, amount_cents = $4, spent_on = $5,
-             merchant = $6, note = $7, updated_at = now()
+         SET category_id = $3, amount_cents = $4, currency = $5, spent_on = $6,
+             merchant = $7, note = $8, updated_at = now()
          WHERE id = $1 AND user_id = $2",
     )
     .bind(id)
     .bind(user_id)
     .bind(input.category_id)
     .bind(input.amount_cents)
+    .bind(&currency)
     .bind(input.spent_on)
     .bind(&merchant)
     .bind(&note)
@@ -239,7 +254,7 @@ pub async fn export_csv(
     let f = filter.validate()?;
     let pattern = f.q.as_deref().map(like_pattern);
     let rows: Vec<Expense> = sqlx::query_as(
-        "SELECT e.id, e.amount_cents, e.spent_on, e.merchant, e.note,
+        "SELECT e.id, e.amount_cents, e.currency, e.spent_on, e.merchant, e.note,
                 e.category_id, c.name AS category_name, e.created_at
          FROM expenses e
          LEFT JOIN categories c ON c.id = e.category_id
@@ -248,6 +263,7 @@ pub async fn export_csv(
            AND ($3::date IS NULL OR e.spent_on <= $3)
            AND ($4::uuid IS NULL OR e.category_id = $4)
            AND ($5::text IS NULL OR e.merchant ILIKE $5 OR e.note ILIKE $5)
+           AND ($6::text IS NULL OR e.currency = $6)
          ORDER BY e.spent_on, e.created_at",
     )
     .bind(user_id)
@@ -255,16 +271,17 @@ pub async fn export_csv(
     .bind(f.to)
     .bind(f.category_id)
     .bind(pattern)
+    .bind(f.currency)
     .fetch_all(&state.db)
     .await?;
 
-    let mut out = String::from("date,amount,category,merchant,note\n");
+    let mut out = String::from("date,currency,amount,category,merchant,note\n");
     for e in rows {
         out.push_str(&format!(
-            "{},{}.{:02},{},{},{}\n",
+            "{},{},{},{},{},{}\n",
             e.spent_on,
-            e.amount_cents / 100,
-            e.amount_cents % 100,
+            e.currency,
+            currency::format_minor(e.amount_cents, &e.currency),
             csv_field(e.category_name.as_deref().unwrap_or("")),
             csv_field(&e.merchant),
             csv_field(&e.note),

@@ -9,14 +9,6 @@
   let error = $state<string | null>(null)
   let loading = $state(false)
 
-  const maxDaily = $derived(
-    summary ? Math.max(1, ...summary.daily.map((d) => d.spent_cents)) : 1,
-  )
-  const budgetUsed = $derived(
-    summary?.budget_cents ? Math.min(100, (summary.total_spent_cents / summary.budget_cents) * 100) : 0,
-  )
-  const overBudget = $derived(summary?.remaining_cents != null && summary.remaining_cents < 0)
-
   function pct(spent: number, limit: number | null): number {
     return limit ? Math.min(100, (spent / limit) * 100) : 0
   }
@@ -56,44 +48,50 @@
   {/if}
 
   {#if summary}
-    <div class="stat-grid">
-      <div class="card">
-        <div class="stat-label">Spent</div>
-        <div class="stat-value">{formatMoney(summary.total_spent_cents)}</div>
-        <div class="muted">{summary.expense_count} expense{summary.expense_count === 1 ? '' : 's'}</div>
+    {#if summary.currencies.length === 0}
+      <p class="muted">No spending or budgets for this month yet.</p>
+    {/if}
+
+    {#each summary.currencies as block (block.currency)}
+      {@const overBudget = block.remaining_cents !== null && block.remaining_cents < 0}
+      {@const budgetUsed = block.budget_cents ? Math.min(100, (block.total_spent_cents / block.budget_cents) * 100) : 0}
+      <h2 class="currency-heading">{block.currency}</h2>
+
+      <div class="stat-grid">
+        <div class="card">
+          <div class="stat-label">Spent</div>
+          <div class="stat-value">{formatMoney(block.total_spent_cents, block.currency)}</div>
+          <div class="muted">{block.expense_count} expense{block.expense_count === 1 ? '' : 's'}</div>
+        </div>
+
+        <div class="card">
+          <div class="stat-label">Monthly budget</div>
+          {#if block.budget_cents !== null}
+            <div class="stat-value">{formatMoney(block.budget_cents, block.currency)}</div>
+            <div class="bar" class:over={overBudget} aria-label="Budget used">
+              <span style="width: {budgetUsed}%"></span>
+            </div>
+          {:else}
+            <div class="stat-value muted">Not set</div>
+            <button type="button" class="ghost" onclick={() => navigate('/budgets')}>Set a budget</button>
+          {/if}
+        </div>
+
+        <div class="card">
+          <div class="stat-label">{overBudget ? 'Over budget by' : 'Remaining'}</div>
+          {#if block.remaining_cents !== null}
+            <div class="stat-value" class:negative={overBudget}>
+              {formatMoney(Math.abs(block.remaining_cents), block.currency)}
+            </div>
+          {:else}
+            <div class="stat-value muted">—</div>
+          {/if}
+        </div>
       </div>
 
-      <div class="card">
-        <div class="stat-label">Monthly budget</div>
-        {#if summary.budget_cents !== null}
-          <div class="stat-value">{formatMoney(summary.budget_cents)}</div>
-          <div class="bar" class:over={overBudget} aria-label="Budget used">
-            <span style="width: {budgetUsed}%"></span>
-          </div>
-        {:else}
-          <div class="stat-value muted">Not set</div>
-          <button type="button" class="ghost" onclick={() => navigate('/budgets')}>Set a budget</button>
-        {/if}
-      </div>
-
-      <div class="card">
-        <div class="stat-label">{overBudget ? 'Over budget by' : 'Remaining'}</div>
-        {#if summary.remaining_cents !== null}
-          <div class="stat-value" class:negative={overBudget}>
-            {formatMoney(Math.abs(summary.remaining_cents))}
-          </div>
-        {:else}
-          <div class="stat-value muted">—</div>
-        {/if}
-      </div>
-    </div>
-
-    <div class="grid-2">
-      <section class="card stack-sm">
-        <h2>By category</h2>
-        {#if summary.categories.length === 0}
-          <p class="muted">No categories yet. Add some on the Budgets page.</p>
-        {:else}
+      <div class="grid-2">
+        <section class="card stack-sm">
+          <h2>By category</h2>
           <table class="table">
             <thead>
               <tr>
@@ -104,7 +102,7 @@
               </tr>
             </thead>
             <tbody>
-              {#each summary.categories as cat (cat.category_id)}
+              {#each block.categories as cat (cat.category_id)}
                 <tr>
                   <td>
                     {cat.name}
@@ -112,8 +110,10 @@
                       <span class="flag">over</span>
                     {/if}
                   </td>
-                  <td class="num">{formatMoney(cat.spent_cents)}</td>
-                  <td class="num">{cat.limit_cents !== null ? formatMoney(cat.limit_cents) : '—'}</td>
+                  <td class="num">{formatMoney(cat.spent_cents, block.currency)}</td>
+                  <td class="num">
+                    {cat.limit_cents !== null ? formatMoney(cat.limit_cents, block.currency) : '—'}
+                  </td>
                   <td>
                     {#if cat.limit_cents !== null}
                       <div
@@ -131,34 +131,35 @@
                   </td>
                 </tr>
               {/each}
-              {#if summary.uncategorized_cents > 0}
+              {#if block.uncategorized_cents > 0}
                 <tr>
                   <td class="muted">Uncategorized</td>
-                  <td class="num">{formatMoney(summary.uncategorized_cents)}</td>
+                  <td class="num">{formatMoney(block.uncategorized_cents, block.currency)}</td>
                   <td class="num">—</td>
                   <td></td>
                 </tr>
               {/if}
             </tbody>
           </table>
-        {/if}
-      </section>
+        </section>
 
-      <section class="card stack-sm">
-        <h2>Daily spending</h2>
-        {#if summary.daily.length === 0}
-          <p class="muted">Nothing spent this month yet.</p>
-        {:else}
-          {#each summary.daily as day (day.date)}
-            <div class="day-row">
-              <span class="muted">{day.date.slice(5)}</span>
-              <div class="bar"><span style="width: {(day.spent_cents / maxDaily) * 100}%"></span></div>
-              <span class="num">{formatMoney(day.spent_cents)}</span>
-            </div>
-          {/each}
-        {/if}
-      </section>
-    </div>
+        <section class="card stack-sm">
+          <h2>Daily spending</h2>
+          {#if block.daily.length === 0}
+            <p class="muted">Nothing spent in {block.currency} this month.</p>
+          {:else}
+            {@const maxDaily = Math.max(1, ...block.daily.map((d) => d.spent_cents))}
+            {#each block.daily as day (day.date)}
+              <div class="day-row">
+                <span class="muted">{day.date.slice(5)}</span>
+                <div class="bar"><span style="width: {(day.spent_cents / maxDaily) * 100}%"></span></div>
+                <span class="num">{formatMoney(day.spent_cents, block.currency)}</span>
+              </div>
+            {/each}
+          {/if}
+        </section>
+      </div>
+    {/each}
   {:else if loading}
     <p class="muted" role="status">Loading…</p>
   {/if}

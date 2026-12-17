@@ -58,8 +58,12 @@ pub fn password(raw: &str) -> Result<(), AppError> {
     }
 }
 
-/// Validates an expense payload and returns trimmed text fields.
-pub fn expense(input: &ExpenseInput, today: NaiveDate) -> Result<(String, String), AppError> {
+/// Validates an expense payload. Returns the normalized currency and trimmed merchant and note.
+pub fn expense(
+    input: &ExpenseInput,
+    today: NaiveDate,
+) -> Result<(String, String, String), AppError> {
+    let currency = crate::currency::normalize(&input.currency)?;
     if !(1..=MAX_AMOUNT_CENTS).contains(&input.amount_cents) {
         return Err(AppError::bad_request(
             "amount must be greater than 0 and at most 1000000.00",
@@ -82,11 +86,11 @@ pub fn expense(input: &ExpenseInput, today: NaiveDate) -> Result<(String, String
     if note.chars().count() > 500 {
         return Err(AppError::bad_request("note must be at most 500 characters"));
     }
-    Ok((merchant, note))
+    Ok((currency, merchant, note))
 }
 
-/// Validates a category payload and returns the trimmed name.
-pub fn category(input: &CategoryInput) -> Result<String, AppError> {
+/// Validates a category payload. Returns the trimmed name and the normalized limit currency.
+pub fn category(input: &CategoryInput) -> Result<(String, Option<String>), AppError> {
     let name = input.name.trim();
     if !(1..=50).contains(&name.chars().count()) {
         return Err(AppError::bad_request(
@@ -94,7 +98,16 @@ pub fn category(input: &CategoryInput) -> Result<String, AppError> {
         ));
     }
     validate_optional_budget(input.monthly_limit_cents, "monthly_limit_cents")?;
-    Ok(name.to_string())
+    let limit_currency = match (input.monthly_limit_cents, input.limit_currency.as_deref()) {
+        (None, None) => None,
+        (Some(_), Some(code)) => Some(crate::currency::normalize(code)?),
+        _ => {
+            return Err(AppError::bad_request(
+                "monthly_limit_cents and limit_currency must be set together",
+            ));
+        }
+    };
+    Ok((name.to_string(), limit_currency))
 }
 
 pub fn budget(input: &BudgetInput) -> Result<(), AppError> {
@@ -206,12 +219,14 @@ mod tests {
         let today = d(2026, 12, 17);
         let ok = ExpenseInput {
             amount_cents: 1250,
+            currency: "USD".into(),
             spent_on: today,
             category_id: None,
             merchant: "  Cafe  ".into(),
             note: String::new(),
         };
-        let (merchant, _) = expense(&ok, today).unwrap();
+        let (currency, merchant, _) = expense(&ok, today).unwrap();
+        assert_eq!(currency, "USD");
         assert_eq!(merchant, "Cafe");
 
         let zero = ExpenseInput {
@@ -222,6 +237,7 @@ mod tests {
 
         let future = ExpenseInput {
             amount_cents: 100,
+            currency: "USD".into(),
             spent_on: d(2026, 12, 20),
             category_id: None,
             merchant: String::new(),
@@ -257,12 +273,20 @@ mod tests {
         let ok = CategoryInput {
             name: "Food".into(),
             monthly_limit_cents: None,
+            limit_currency: None,
         };
         assert!(category(&ok).is_ok());
         let zero = CategoryInput {
             name: "Food".into(),
             monthly_limit_cents: Some(0),
+            limit_currency: Some("VND".into()),
         };
         assert!(category(&zero).is_err());
+        let unpaired = CategoryInput {
+            name: "Food".into(),
+            monthly_limit_cents: Some(100),
+            limit_currency: None,
+        };
+        assert!(category(&unpaired).is_err());
     }
 }

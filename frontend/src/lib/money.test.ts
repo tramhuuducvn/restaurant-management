@@ -1,21 +1,45 @@
 import { describe, expect, it } from 'vitest'
-import { currentMonth, monthRange, parseAmount, shiftMonth } from './money'
+import { currentMonth, minorDigits, monthRange, parseAmount, shiftMonth, toEditable } from './money'
+
+describe('minorDigits', () => {
+  it('uses 0 decimals for yen, won, and dong, 2 otherwise', () => {
+    expect(minorDigits('JPY')).toBe(0)
+    expect(minorDigits('KRW')).toBe(0)
+    expect(minorDigits('VND')).toBe(0)
+    expect(minorDigits('USD')).toBe(2)
+    expect(minorDigits('EUR')).toBe(2)
+  })
+})
 
 describe('parseAmount', () => {
-  it('converts typed amounts to cents', () => {
-    expect(parseAmount('12')).toBe(1200)
-    expect(parseAmount('12.5')).toBe(1250)
-    expect(parseAmount('12.05')).toBe(1205)
-    expect(parseAmount(' 3,40 ')).toBe(340)
+  it('converts two-decimal currencies to cents', () => {
+    expect(parseAmount('12', 'USD')).toBe(1200)
+    expect(parseAmount('12.5', 'USD')).toBe(1250)
+    expect(parseAmount('12.05', 'USD')).toBe(1205)
+    expect(parseAmount(' 3,40 ', 'EUR')).toBe(340)
+  })
+
+  it('treats zero-decimal currencies as whole units', () => {
+    expect(parseAmount('150000', 'VND')).toBe(150000)
+    expect(parseAmount('500', 'JPY')).toBe(500)
+    expect(parseAmount('150000.5', 'VND')).toBeNull()
   })
 
   it('rejects zero, negatives, and too many decimals', () => {
-    expect(parseAmount('0')).toBeNull()
-    expect(parseAmount('0.00')).toBeNull()
-    expect(parseAmount('-5')).toBeNull()
-    expect(parseAmount('1.234')).toBeNull()
-    expect(parseAmount('')).toBeNull()
-    expect(parseAmount('abc')).toBeNull()
+    expect(parseAmount('0', 'USD')).toBeNull()
+    expect(parseAmount('0.00', 'USD')).toBeNull()
+    expect(parseAmount('-5', 'USD')).toBeNull()
+    expect(parseAmount('1.234', 'USD')).toBeNull()
+    expect(parseAmount('', 'USD')).toBeNull()
+    expect(parseAmount('abc', 'VND')).toBeNull()
+  })
+})
+
+describe('toEditable', () => {
+  it('round-trips with parseAmount', () => {
+    expect(toEditable(1205, 'USD')).toBe('12.05')
+    expect(toEditable(150000, 'VND')).toBe('150000')
+    expect(parseAmount(toEditable(1205, 'USD'), 'USD')).toBe(1205)
   })
 })
 

@@ -13,6 +13,7 @@ pub mod auth;
 pub mod budgets;
 pub mod categories;
 pub mod expenses;
+pub mod ledger;
 
 pub fn api_router() -> Router<AppState> {
     Router::new()
@@ -33,13 +34,22 @@ pub fn api_router() -> Router<AppState> {
             "/api/expenses/{id}",
             axum::routing::put(expenses::update).delete(expenses::delete),
         )
+        .route("/api/budgets/{month}", get(budgets::list_budgets))
         .route(
-            "/api/budgets/{month}",
-            get(budgets::get_budget)
-                .put(budgets::set_budget)
-                .delete(budgets::delete_budget),
+            "/api/budgets/{month}/{currency}",
+            axum::routing::put(budgets::set_budget).delete(budgets::delete_budget),
         )
         .route("/api/summary", get(budgets::summary))
+        .route("/api/ledger", get(ledger::list).post(ledger::create))
+        .route(
+            "/api/ledger/{id}",
+            axum::routing::put(ledger::update).delete(ledger::delete),
+        )
+        .route("/api/ledger/{id}/settlements", post(ledger::add_settlement))
+        .route(
+            "/api/ledger/{id}/settlements/{settlement_id}",
+            axum::routing::delete(ledger::delete_settlement),
+        )
         // Unknown API paths get a JSON 404 instead of the SPA's index.html.
         .route("/api/{*rest}", any(api_not_found))
 }

@@ -6,6 +6,7 @@
     { href: '/', label: 'Dashboard', name: 'dashboard' },
     { href: '/expenses', label: 'Expenses', name: 'expenses' },
     { href: '/budgets', label: 'Budgets', name: 'budgets' },
+    { href: '/ledger', label: 'Lent & held', name: 'ledger' },
   ] as const
 
   function go(event: MouseEvent, href: string) {

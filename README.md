@@ -54,7 +54,7 @@ docker run --rm -p 8081:8081 \
   -e JWT_SECRET="$(openssl rand -base64 48)" \
   expense-api
 
-docker run --rm -p 8080:8080 \
+docker run --rm -p 3000:3000 \
   -e BACKEND_URL=http://host.docker.internal:8081 \
   expense-web
 ```
@@ -62,7 +62,7 @@ docker run --rm -p 8080:8080 \
 - **API image** (`backend/Dockerfile`): Rust binary only, listens on `PORT`, runs migrations on startup, health check at `/healthz`.
 - **Web image** (`frontend/Dockerfile`): nginx serving the SPA. It proxies `/api/*` to `BACKEND_URL`, so the browser only talks to one origin.
 
-Or run the whole local stack (database, API, web) with `docker compose up -d --build`, then open http://localhost:8080.
+Or run the whole local stack (database, API, web) with `docker compose up -d --build`, then open http://localhost:3000.
 
 ## Deploy to Render
 

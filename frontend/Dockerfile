@@ -15,5 +15,5 @@ COPY --from=builder /app/dist /usr/share/nginx/html
 COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
 
 # PORT is set by Render; BACKEND_URL must point at the backend service, e.g. https://expense-tracker-api.onrender.com
-ENV PORT=8080
-EXPOSE 8080
+ENV PORT=3000
+EXPOSE 3000

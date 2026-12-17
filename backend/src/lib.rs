@@ -19,6 +19,7 @@ use tower_http::{
 
 pub mod auth;
 pub mod config;
+pub mod currency;
 pub mod error;
 pub mod models;
 pub mod routes;

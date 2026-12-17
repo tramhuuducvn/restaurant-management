@@ -51,6 +51,7 @@ describe('api client', () => {
     mockFetch(400, { error: 'amount must be greater than 0' })
     await expect(api.createExpense({
       amount_cents: 0,
+      currency: 'USD',
       spent_on: '2026-03-01',
       category_id: null,
       merchant: '',

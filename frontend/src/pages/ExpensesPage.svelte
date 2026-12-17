@@ -1,6 +1,16 @@
 <script lang="ts">
   import { api, ApiError } from '../lib/api'
-  import { formatMoney, monthRange, parseAmount, currentMonth, todayIso } from '../lib/money'
+  import {
+    CURRENCIES,
+    currentMonth,
+    formatMoney,
+    lastCurrency,
+    monthRange,
+    parseAmount,
+    rememberCurrency,
+    todayIso,
+    toEditable,
+  } from '../lib/money'
   import type { Category, Expense, ExpenseFilter, ExpenseInput } from '../lib/types'
 
   const PAGE_SIZE = 50
@@ -8,6 +18,7 @@
   // Form state. `editingId` is set while an existing expense is being edited.
   let editingId = $state<string | null>(null)
   let amountText = $state('')
+  let currency = $state(lastCurrency())
   let spentOn = $state(todayIso())
   let categoryId = $state('')
   let merchant = $state('')
@@ -18,6 +29,7 @@
   // Filter state.
   let filterMonth = $state(currentMonth())
   let filterCategory = $state('')
+  let filterCurrency = $state('')
   let search = $state('')
 
   let categories = $state<Category[]>([])
@@ -25,7 +37,12 @@
   let hasMore = $state(false)
   let listError = $state<string | null>(null)
 
-  const listTotal = $derived(expenses.reduce((sum, e) => sum + e.amount_cents, 0))
+  /** Totals of the loaded rows, one per currency. Currencies are never added together. */
+  const shownTotals = $derived.by(() => {
+    const totals = new Map<string, number>()
+    for (const e of expenses) totals.set(e.currency, (totals.get(e.currency) ?? 0) + e.amount_cents)
+    return [...totals.entries()].sort(([a], [b]) => a.localeCompare(b))
+  })
 
   /** Filters without paging; used for both the list and the CSV export. */
   function baseFilter(): ExpenseFilter {
@@ -34,6 +51,7 @@
       from: range.from,
       to: range.to,
       category_id: filterCategory || undefined,
+      currency: filterCurrency || undefined,
       q: search.trim() || undefined,
     }
   }
@@ -101,7 +119,8 @@
 
   function startEdit(expense: Expense) {
     editingId = expense.id
-    amountText = (expense.amount_cents / 100).toFixed(2)
+    currency = expense.currency
+    amountText = toEditable(expense.amount_cents, expense.currency)
     spentOn = expense.spent_on
     categoryId = expense.category_id ?? ''
     merchant = expense.merchant
@@ -113,9 +132,9 @@
   async function save(event: SubmitEvent) {
     event.preventDefault()
     formError = null
-    const cents = parseAmount(amountText)
+    const cents = parseAmount(amountText, currency)
     if (cents === null) {
-      formError = 'Enter an amount greater than 0 with at most two decimals.'
+      formError = `Enter an amount greater than 0 in ${currency} (${['JPY', 'KRW', 'VND'].includes(currency) ? 'whole numbers' : 'at most two decimals'}).`
       return
     }
     if (!spentOn) {
@@ -124,6 +143,7 @@
     }
     const input: ExpenseInput = {
       amount_cents: cents,
+      currency,
       spent_on: spentOn,
       category_id: categoryId || null,
       merchant: merchant.trim(),
@@ -136,6 +156,7 @@
       } else {
         await api.createExpense(input)
       }
+      rememberCurrency(currency)
       resetForm()
       await refresh()
     } catch (err) {
@@ -146,7 +167,7 @@
   }
 
   async function remove(expense: Expense) {
-    if (!confirm(`Delete ${formatMoney(expense.amount_cents)} at ${expense.merchant || 'unknown'}?`)) return
+    if (!confirm(`Delete ${formatMoney(expense.amount_cents, expense.currency)} at ${expense.merchant || 'unknown'}?`)) return
     try {
       await api.deleteExpense(expense.id)
       if (editingId === expense.id) resetForm()
@@ -169,6 +190,14 @@
   <h1>{editingId ? 'Edit expense' : 'Add expense'}</h1>
 
   <form class="card row" onsubmit={save} novalidate>
+    <label>
+      Currency
+      <select bind:value={currency}>
+        {#each CURRENCIES as code (code)}
+          <option value={code}>{code}</option>
+        {/each}
+      </select>
+    </label>
     <label>
       Amount
       <input
@@ -221,6 +250,15 @@
         <input type="month" bind:value={filterMonth} />
       </label>
       <label>
+        Currency
+        <select bind:value={filterCurrency}>
+          <option value="">All currencies</option>
+          {#each CURRENCIES as code (code)}
+            <option value={code}>{code}</option>
+          {/each}
+        </select>
+      </label>
+      <label>
         Category
         <select bind:value={filterCategory}>
           <option value="">All categories</option>
@@ -263,7 +301,7 @@
               <td>{expense.merchant || '—'}</td>
               <td>{expense.category_name ?? 'Uncategorized'}</td>
               <td class="muted">{expense.note}</td>
-              <td class="num">{formatMoney(expense.amount_cents)}</td>
+              <td class="num">{formatMoney(expense.amount_cents, expense.currency)}</td>
               <td>
                 <div class="actions">
                   <button type="button" class="ghost" onclick={() => startEdit(expense)}>Edit</button>
@@ -275,8 +313,12 @@
         </tbody>
         <tfoot>
           <tr>
-            <th colspan="4">Shown</th>
-            <th class="num">{formatMoney(listTotal)}</th>
+            <th colspan="4">Shown, per currency</th>
+            <th class="num">
+              {#each shownTotals as [code, total] (code)}
+                <div>{formatMoney(total, code)}</div>
+              {/each}
+            </th>
             <th></th>
           </tr>
         </tfoot>

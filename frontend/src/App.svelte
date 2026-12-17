@@ -5,6 +5,7 @@
   import DashboardPage from './pages/DashboardPage.svelte'
   import ExpensesPage from './pages/ExpensesPage.svelte'
   import BudgetsPage from './pages/BudgetsPage.svelte'
+  import LedgerPage from './pages/LedgerPage.svelte'
   import { currentRoute, navigate } from './lib/router.svelte'
   import { requiresAuth } from './lib/router'
   import { session } from './lib/session.svelte'
@@ -44,6 +45,8 @@
       <ExpensesPage />
     {:else if route.name === 'budgets' && session.user}
       <BudgetsPage />
+    {:else if route.name === 'ledger' && session.user}
+      <LedgerPage />
     {/if}
   </main>
 {/if}

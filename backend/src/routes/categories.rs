@@ -22,7 +22,7 @@ pub async fn list(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<Category>>, AppError> {
     let rows: Vec<Category> = sqlx::query_as(
-        "SELECT id, name, monthly_limit_cents FROM categories
+        "SELECT id, name, monthly_limit_cents, limit_currency FROM categories
          WHERE user_id = $1 ORDER BY name",
     )
     .bind(user_id)
@@ -36,15 +36,16 @@ pub async fn create(
     State(state): State<AppState>,
     Json(input): Json<CategoryInput>,
 ) -> Result<(StatusCode, Json<Category>), AppError> {
-    let name = validation::category(&input)?;
+    let (name, limit_currency) = validation::category(&input)?;
     let row: Category = sqlx::query_as(
-        "INSERT INTO categories (user_id, name, monthly_limit_cents)
-         VALUES ($1, $2, $3)
-         RETURNING id, name, monthly_limit_cents",
+        "INSERT INTO categories (user_id, name, monthly_limit_cents, limit_currency)
+         VALUES ($1, $2, $3, $4)
+         RETURNING id, name, monthly_limit_cents, limit_currency",
     )
     .bind(user_id)
     .bind(&name)
     .bind(input.monthly_limit_cents)
+    .bind(&limit_currency)
     .fetch_one(&state.db)
     .await
     .map_err(|e| {
@@ -64,16 +65,17 @@ pub async fn update(
     Path(id): Path<Uuid>,
     Json(input): Json<CategoryInput>,
 ) -> Result<Json<Category>, AppError> {
-    let name = validation::category(&input)?;
+    let (name, limit_currency) = validation::category(&input)?;
     let row: Option<Category> = sqlx::query_as(
-        "UPDATE categories SET name = $3, monthly_limit_cents = $4
+        "UPDATE categories SET name = $3, monthly_limit_cents = $4, limit_currency = $5
          WHERE id = $1 AND user_id = $2
-         RETURNING id, name, monthly_limit_cents",
+         RETURNING id, name, monthly_limit_cents, limit_currency",
     )
     .bind(id)
     .bind(user_id)
     .bind(&name)
     .bind(input.monthly_limit_cents)
+    .bind(&limit_currency)
     .fetch_optional(&state.db)
     .await
     .map_err(|e| {

@@ -199,7 +199,7 @@ async fn summary_reports_budget_and_category_totals(pool: PgPool) {
     let (status, _) = send(
         &app,
         "PUT",
-        "/api/budgets/2026-03",
+        "/api/budgets/2026-03/USD",
         Some(&token),
         Some(json!({ "amount_cents": 10000 })),
     )
@@ -215,14 +215,16 @@ async fn summary_reports_budget_and_category_totals(pool: PgPool) {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{s}");
-    assert_eq!(s["total_spent_cents"], 6500);
-    assert_eq!(s["expense_count"], 3);
-    assert_eq!(s["budget_cents"], 10000);
-    assert_eq!(s["remaining_cents"], 3500);
-    assert_eq!(s["uncategorized_cents"], 0);
-    assert_eq!(s["daily"].as_array().unwrap().len(), 2);
-    assert_eq!(s["categories"][0]["name"], "Food");
-    assert_eq!(s["categories"][0]["spent_cents"], 5000);
+    let usd = &s["currencies"][0];
+    assert_eq!(usd["currency"], "USD");
+    assert_eq!(usd["total_spent_cents"], 6500);
+    assert_eq!(usd["expense_count"], 3);
+    assert_eq!(usd["budget_cents"], 10000);
+    assert_eq!(usd["remaining_cents"], 3500);
+    assert_eq!(usd["uncategorized_cents"], 0);
+    assert_eq!(usd["daily"].as_array().unwrap().len(), 2);
+    assert_eq!(usd["categories"][0]["name"], "Food");
+    assert_eq!(usd["categories"][0]["spent_cents"], 5000);
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -270,8 +272,8 @@ async fn csv_export_has_header_and_rows(pool: PgPool) {
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
     let text = String::from_utf8(bytes.to_vec()).unwrap();
-    assert!(text.starts_with("date,amount,category,merchant,note\n"));
-    assert!(text.contains("2026-03-04,12.05,,\"A, B\","));
+    assert!(text.starts_with("date,currency,amount,category,merchant,note\n"));
+    assert!(text.contains("2026-03-04,USD,12.05,,\"A, B\","));
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -279,4 +281,152 @@ async fn protected_routes_require_token(pool: PgPool) {
     let app = test_app(pool);
     let (status, _) = send(&app, "GET", "/api/summary?month=2026-03", None, None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn currencies_are_separate_blocks(pool: PgPool) {
+    let app = test_app(pool);
+    let token = register(&app, "f@example.com").await;
+    let food = category_id(&app, &token, "Food").await;
+
+    // 150,000 VND (0 decimals) and 12.50 USD (2 decimals) in the same month.
+    for body in [
+        json!({ "amount_cents": 150000, "currency": "VND", "spent_on": "2026-03-02", "category_id": food }),
+        json!({ "amount_cents": 1250, "currency": "USD", "spent_on": "2026-03-03" }),
+    ] {
+        let (status, created) = send(&app, "POST", "/api/expenses", Some(&token), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+    }
+    let (status, _) = send(
+        &app,
+        "PUT",
+        "/api/budgets/2026-03/VND",
+        Some(&token),
+        Some(json!({ "amount_cents": 5000000 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (_, s) = send(
+        &app,
+        "GET",
+        "/api/summary?month=2026-03",
+        Some(&token),
+        None,
+    )
+    .await;
+    let blocks = s["currencies"].as_array().unwrap();
+    assert_eq!(blocks.len(), 2);
+    let vnd = blocks.iter().find(|b| b["currency"] == "VND").unwrap();
+    let usd = blocks.iter().find(|b| b["currency"] == "USD").unwrap();
+    assert_eq!(vnd["total_spent_cents"], 150000);
+    assert_eq!(vnd["budget_cents"], 5000000);
+    assert_eq!(usd["total_spent_cents"], 1250);
+    assert!(usd["budget_cents"].is_null());
+    // The Food limit is unset here, so no currency block shows a limit.
+    assert_eq!(vnd["categories"][0]["spent_cents"], 150000);
+
+    // Filtering by currency returns only that currency's expenses.
+    let (_, only_usd) = send(
+        &app,
+        "GET",
+        "/api/expenses?currency=USD",
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(only_usd.as_array().unwrap().len(), 1);
+    assert_eq!(only_usd[0]["currency"], "USD");
+
+    // Unsupported currencies are rejected.
+    let (status, _) = send(
+        &app,
+        "POST",
+        "/api/expenses",
+        Some(&token),
+        Some(json!({ "amount_cents": 100, "currency": "XYZ", "spent_on": "2026-03-04" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn ledger_tracks_lent_money_and_settlements(pool: PgPool) {
+    let app = test_app(pool);
+    let token = register(&app, "ledger@example.com").await;
+
+    // Friend borrowed 500,000 VND.
+    let (status, entry) = send(
+        &app,
+        "POST",
+        "/api/ledger",
+        Some(&token),
+        Some(json!({
+            "kind": "lent", "counterparty": "Minh", "currency": "VND",
+            "amount_cents": 500000, "entry_date": "2026-03-01", "note": "lunch loan"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{entry}");
+    assert_eq!(entry["outstanding_cents"], 500000);
+    let id = entry["id"].as_str().unwrap().to_string();
+
+    // Partial repayment.
+    let (status, settlement) = send(
+        &app,
+        "POST",
+        &format!("/api/ledger/{id}/settlements"),
+        Some(&token),
+        Some(json!({ "amount_cents": 200000, "settled_on": "2026-03-10" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{settlement}");
+
+    // Overpaying is refused.
+    let (status, _) = send(
+        &app,
+        "POST",
+        &format!("/api/ledger/{id}/settlements"),
+        Some(&token),
+        Some(json!({ "amount_cents": 400000, "settled_on": "2026-03-11" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (_, open) = send(&app, "GET", "/api/ledger?status=open", Some(&token), None).await;
+    assert_eq!(open[0]["outstanding_cents"], 300000);
+    assert_eq!(open[0]["settlements"].as_array().unwrap().len(), 1);
+
+    // Repaying the rest settles it.
+    let (status, _) = send(
+        &app,
+        "POST",
+        &format!("/api/ledger/{id}/settlements"),
+        Some(&token),
+        Some(json!({ "amount_cents": 300000, "settled_on": "2026-03-12" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_, settled) = send(
+        &app,
+        "GET",
+        "/api/ledger?status=settled",
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(settled.as_array().unwrap().len(), 1);
+    let (_, open) = send(&app, "GET", "/api/ledger?status=open", Some(&token), None).await;
+    assert_eq!(open.as_array().unwrap().len(), 0);
+
+    // Ledger money never shows up as spending.
+    let (_, summary) = send(
+        &app,
+        "GET",
+        "/api/summary?month=2026-03",
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(summary["currencies"].as_array().unwrap().len(), 0);
 }

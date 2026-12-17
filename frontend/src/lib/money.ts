@@ -1,24 +1,72 @@
-/** Money and month helpers. Amounts are always integer cents; floats never reach storage. */
+/**
+ * Money and month helpers. Amounts are integers in the currency's minor unit
+ * (cents for USD, dong for VND, yen for JPY). Floats never reach storage.
+ * Keep CURRENCIES in sync with backend/src/currency.rs.
+ */
 
-/** Display currency. Change this one constant to switch currency symbol and formatting. */
-export const CURRENCY = 'USD'
+export const CURRENCIES = [
+  'USD',
+  'EUR',
+  'GBP',
+  'JPY',
+  'KRW',
+  'VND',
+  'SGD',
+  'THB',
+  'CNY',
+  'AUD',
+  'CAD',
+] as const
 
-const formatter = new Intl.NumberFormat(undefined, { style: 'currency', currency: CURRENCY })
+const LAST_CURRENCY_KEY = 'expense-tracker.currency'
 
-export function formatMoney(cents: number): string {
-  return formatter.format(cents / 100)
+/** Number of decimal places for a currency, as the browser's Intl data knows it. */
+export function minorDigits(code: string): number {
+  return new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions()
+    .maximumFractionDigits as number
+}
+
+const formatters = new Map<string, Intl.NumberFormat>()
+
+export function formatMoney(minor: number, code: string): string {
+  let formatter = formatters.get(code)
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(undefined, { style: 'currency', currency: code })
+    formatters.set(code, formatter)
+  }
+  return formatter.format(minor / 10 ** minorDigits(code))
+}
+
+/** Minor units as an editable decimal string, e.g. 1205 USD → "12.05", 150000 VND → "150000". */
+export function toEditable(minor: number, code: string): string {
+  const digits = minorDigits(code)
+  return (minor / 10 ** digits).toFixed(digits)
 }
 
 /**
- * Parses a user-typed amount such as "12", "12.5" or "12.50" into cents.
- * Returns null for anything that is not a positive amount with at most two decimals.
+ * Parses a user-typed amount into minor units for the given currency.
+ * "12.5" USD → 1250; "150000" VND → 150000; "150000.5" VND → null (no decimals allowed).
+ * Returns null for zero, negatives, or too many decimal places.
  */
-export function parseAmount(raw: string): number | null {
+export function parseAmount(raw: string, code: string): number | null {
+  const digits = minorDigits(code)
   const text = raw.trim().replace(',', '.')
-  const match = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(text)
+  const pattern = digits === 0 ? /^(\d{1,12})$/ : /^(\d{1,12})(?:\.(\d{1,2}))?$/
+  const match = pattern.exec(text)
   if (!match) return null
-  const cents = Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'))
-  return cents > 0 ? cents : null
+  const fraction = digits === 0 ? '' : (match[2] ?? '').padEnd(digits, '0')
+  const minor = Number(match[1]) * 10 ** digits + (fraction === '' ? 0 : Number(fraction))
+  return minor > 0 ? minor : null
+}
+
+/** The currency the user last picked, falling back to USD. */
+export function lastCurrency(): string {
+  const stored = localStorage.getItem(LAST_CURRENCY_KEY)
+  return stored && (CURRENCIES as readonly string[]).includes(stored) ? stored : 'USD'
+}
+
+export function rememberCurrency(code: string): void {
+  localStorage.setItem(LAST_CURRENCY_KEY, code)
 }
 
 /** Today's date as YYYY-MM-DD in local time. */

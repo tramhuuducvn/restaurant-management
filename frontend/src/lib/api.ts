@@ -6,6 +6,10 @@ import type {
   Expense,
   ExpenseFilter,
   ExpenseInput,
+  LedgerEntry,
+  LedgerInput,
+  Settlement,
+  SettlementInput,
   Summary,
   User,
 } from './types'
@@ -114,12 +118,29 @@ export const api = {
 
   deleteExpense: (id: string) => request<void>('DELETE', `/expenses/${id}`),
 
-  getBudget: (month: string) => request<Budget>('GET', `/budgets/${month}`),
+  listBudgets: (month: string) => request<Budget[]>('GET', `/budgets/${month}`),
 
-  setBudget: (month: string, amountCents: number) =>
-    request<Budget>('PUT', `/budgets/${month}`, { amount_cents: amountCents }),
+  setBudget: (month: string, currency: string, amountCents: number) =>
+    request<Budget>('PUT', `/budgets/${month}/${currency}`, { amount_cents: amountCents }),
 
-  deleteBudget: (month: string) => request<void>('DELETE', `/budgets/${month}`),
+  deleteBudget: (month: string, currency: string) =>
+    request<void>('DELETE', `/budgets/${month}/${currency}`),
+
+  listLedger: (status: 'open' | 'settled' | 'all' = 'all') =>
+    request<LedgerEntry[]>('GET', `/ledger${query({ status })}`),
+
+  createLedger: (input: LedgerInput) => request<LedgerEntry>('POST', '/ledger', input),
+
+  updateLedger: (id: string, input: LedgerInput) =>
+    request<LedgerEntry>('PUT', `/ledger/${id}`, input),
+
+  deleteLedger: (id: string) => request<void>('DELETE', `/ledger/${id}`),
+
+  addSettlement: (entryId: string, input: SettlementInput) =>
+    request<Settlement>('POST', `/ledger/${entryId}/settlements`, input),
+
+  deleteSettlement: (entryId: string, settlementId: string) =>
+    request<void>('DELETE', `/ledger/${entryId}/settlements/${settlementId}`),
 
   summary: (month: string) => request<Summary>('GET', `/summary${query({ month })}`),
 
