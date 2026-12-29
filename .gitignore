@@ -19,3 +19,4 @@ Thumbs.db
 # Others
 pef-test.sh
 .local/
+.docker/
